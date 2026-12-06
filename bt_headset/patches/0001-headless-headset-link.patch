@@ -89,7 +89,7 @@ index 1b5e328..4af0d9d 100644
  
              break;
 diff --git a/proj_cm33_ns/source/board.c b/proj_cm33_ns/source/board.c
-index 0fee302..a5f324e 100644
+index 0fee302..e033926 100644
 --- a/proj_cm33_ns/source/board.c
 +++ b/proj_cm33_ns/source/board.c
 @@ -124,7 +124,8 @@ static void button_interrupt_callback(void)
@@ -102,7 +102,7 @@ index 0fee302..a5f324e 100644
  
  
          }
-@@ -158,7 +159,9 @@ static void board_button_init(void)
+@@ -158,14 +159,19 @@ static void board_button_init(void)
       * triggering.
       */
      Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN_PORT,CYBSP_USER_BTN_PIN);
@@ -112,6 +112,18 @@ index 0fee302..a5f324e 100644
      NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
  
      /* Initialize the interrupt and register interrupt callback */
+     Cy_SysInt_Init(&intrCfg, &button_interrupt_callback);
+ 
+-    /* Enable the interrupt in the NVIC */
+-    NVIC_EnableIRQ(intrCfg.intrSrc);
++    /* headset_link polls SW1, so the GPIO interrupt stays disabled.
++     * The original handler only clears port 8 (EVAL kit SW2, PORT_INTR_MASK);
++     * on KIT_PSE84_AI SW1 is P7.0, so enabling it causes an endless
++     * interrupt storm that freezes the CM33 on the first press. */
++    (void)intrCfg;
+ }
+ 
+ /*******************************************************************************
 diff --git a/proj_cm33_ns/source/main.c b/proj_cm33_ns/source/main.c
 index bfd3852..516f668 100644
 --- a/proj_cm33_ns/source/main.c

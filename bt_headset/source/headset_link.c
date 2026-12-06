@@ -600,6 +600,7 @@ static void poll_uart(void)
             s_line[s_line_len++] = (char)ch;
             printf("%c", (char)ch);                       /* local echo */
         }
+        (void)fflush(stdout);   /* stdout is line buffered: show echo now */
     }
 }
 
