@@ -223,7 +223,7 @@ hl_led_pattern_t hl_led_pattern(hl_state_t st)
     static const hl_led_pattern_t table[HL_ST_COUNT] =
     {
         [HL_ST_BOOT]         = {   0U,    0U },   /* off                     */
-        [HL_ST_IDLE]         = { 100U, 2900U },   /* short blip every 3 s    */
+        [HL_ST_IDLE]         = { 300U, 2700U },   /* 0.3 s blip every 3 s    */
         [HL_ST_RECONNECTING] = { 500U,  500U },   /* 1 Hz                    */
         [HL_ST_SCANNING]     = { 100U,  100U },   /* fast 5 Hz = pairing     */
         [HL_ST_CONNECTING]   = { 250U,  250U },   /* 2 Hz                    */

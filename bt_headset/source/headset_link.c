@@ -450,6 +450,13 @@ static void handle_event(const hl_ev_t *ev)
         break;
 
     case EV_CONNECT_FAILED:
+        if (s_state != HL_ST_CONNECTING)
+        {
+            /* Late failure for an attempt we already gave up on (our own
+             * connect timeout fired first): ignore, or the retry would be
+             * counted twice and the backoff doubled. */
+            break;
+        }
         printf("[HL] Connect failed.\r\n");
         if (s_have_last && (0 == memcmp(ev->cand.bda, s_last_bda, 6U)))
         {
