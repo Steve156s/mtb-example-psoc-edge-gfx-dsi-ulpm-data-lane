@@ -68,6 +68,7 @@ static void test_cod_and_filter(void)
     CHECK(hl_name_matches("Cardo Packtalk", "openrun,cardo"));
     CHECK(hl_name_matches("E-books SS67", HL_DEFAULT_NAME_FILTER));
     CHECK(hl_name_matches("SS67", HL_DEFAULT_NAME_FILTER));
+    CHECK(hl_name_matches("E-EPA273", HL_DEFAULT_NAME_FILTER));
 }
 
 static void test_pick(void)

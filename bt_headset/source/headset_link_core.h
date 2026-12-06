@@ -31,10 +31,11 @@ extern "C" {
 #define HL_FILTER_MAX            (64U)   /* comma separated, incl. NUL       */
 #define HL_MAX_CANDIDATES        (9U)
 
-/* Default name filter: SHOKZ ("OpenRun Pro 2 by Shokz") and E-books SS67 (E-EPA273).
- * The SS67 advertised name is not documented; "ss67" / "e-books" are guesses,
+/* Default name filter: SHOKZ ("OpenRun Pro 2 by Shokz") and E-books SS67, which
+ * advertises as "E-EPA273" (confirmed by Ming Yi 2026-12-06).
+ * "ss67" / "e-books" are kept as fallbacks;
  * confirm with the UART "scan" command and adjust with "filter". */
-#define HL_DEFAULT_NAME_FILTER   "openrun,shokz,ss67,e-books"
+#define HL_DEFAULT_NAME_FILTER   "openrun,shokz,e-epa273,ss67,e-books"
 
 /* Button timing (ms). The AI Kit has only one user button (SW1). */
 #define HL_BTN_DEBOUNCE_MS       (40U)
