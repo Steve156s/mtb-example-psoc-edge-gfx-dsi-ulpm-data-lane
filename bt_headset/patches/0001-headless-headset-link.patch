@@ -1,0 +1,324 @@
+diff --git a/proj_cm33_ns/source/a2dp_source.c b/proj_cm33_ns/source/a2dp_source.c
+index 1b5e328..4af0d9d 100644
+--- a/proj_cm33_ns/source/a2dp_source.c
++++ b/proj_cm33_ns/source/a2dp_source.c
+@@ -44,6 +44,7 @@
+ #include "cybsp.h"
+ #include "wiced_bt_avrc_tg.h"
+ #include "app_bt_bonding.h"
++#include "headset_link.h"
+ #include <stdio.h>
+ #include "wav_1_test.h"
+ #include "board.h"
+@@ -930,14 +931,13 @@ void  a2dp_source_control_cback (wiced_bt_a2dp_source_event_t event,
+ 
+             a2dp_source_command_stream_start ();
+ 
++            hl_on_a2dp_connected(p_data->connect.bd_addr);
+         }
+         else
+         {
+             WICED_BT_TRACE (" a2dp source connection to <%x> failed %d \n", p_data->connect.bd_addr,
+                   p_data->connect.result);
+-            printf("Connection Failed to %x:%x:%x:%x:%x:%x. Reset the board. \r\n",p_data->connect.bd_addr[0],
+-                    p_data->connect.bd_addr[1], p_data->connect.bd_addr[2],p_data->connect.bd_addr[3],
+-                    p_data->connect.bd_addr[4],p_data->connect.bd_addr[5]);
++            hl_on_a2dp_connect_failed(p_data->connect.bd_addr);
+         }
+         break;
+ 
+@@ -947,10 +947,10 @@ void  a2dp_source_control_cback (wiced_bt_a2dp_source_event_t event,
+         av_app_cb.state = AV_STATE_IDLE;
+         a2dp_source_deinit_streaming();
+         handle = 0; /* reset connection handle */
+-        printf ("A2DP peer disconnected. Reset the board. \r\n");
+-
+         connection_status = A2DP_PEER_DISCONNECTED;
+ 
++        hl_on_a2dp_disconnected();
++
+         break;
+ 
+     case WICED_BT_A2DP_SOURCE_CONFIGURE_EVT:
+@@ -1119,12 +1119,12 @@ void a2dp_source_bt_inquiry_result_cback(
+     if (p_inquiry_result == NULL)
+     {
+         WICED_BT_TRACE( "Scanning complete.\r\n");
+-        a2dp_source_bt_inquiry (0);
+-        initiate_bt_device_connection = true;
++        /* headless UI: headset_link decides what to connect to */
++        hl_on_inquiry_complete();
+     }
+     else
+     {
+-        store_device_info(p_inquiry_result, p_eir_data);
++        hl_on_inquiry_result(p_inquiry_result, p_eir_data);
+     }
+ }
+ 
+@@ -1669,10 +1669,9 @@ wiced_result_t a2dp_source_management_callback( wiced_bt_management_evt_t event,
+ 
+                 a2dp_source_bt_set_pairability(true);
+ 
+-                /* Enable the Inquiry for scanning the devices. */
+-                a2dp_source_bt_inquiry (true);
+-
+-                printf("\nScanning for BT audio sink devices...\n");
++                /* Headless UI: reconnect the last headset, or wait for
++                 * SW1 long press / UART "auto" to start pairing. */
++                hl_on_bt_enabled();
+ 
+             }
+             else
+@@ -1802,9 +1801,14 @@ wiced_result_t a2dp_source_management_callback( wiced_bt_management_evt_t event,
+                 /* Update Num of bonded devices and next free slot in slot data*/
+                 app_bt_update_slot_data();
+ 
+-                /* Enable here if bonding request API is called so that connection happens after pairing. */
+-                a2dp_source_command_connect(a2dp_sink_bd_addr, BD_ADDR_LEN);
+-                WICED_BT_TRACE("Connection Request sent. Waiting for paired device to get connected...\r\n");
++                /* The A2DP connect that triggered SSP is still pending, so do
++                 * not issue a second connect here (the original code used an
++                 * address that was never set). */
++                hl_on_pairing_complete(p_pairing_cmpl->bd_addr, true);
++            }
++            else
++            {
++                hl_on_pairing_complete(p_pairing_cmpl->bd_addr, false);
+             }
+ 
+             break;
+diff --git a/proj_cm33_ns/source/board.c b/proj_cm33_ns/source/board.c
+index 0fee302..e033926 100644
+--- a/proj_cm33_ns/source/board.c
++++ b/proj_cm33_ns/source/board.c
+@@ -124,7 +124,8 @@ static void button_interrupt_callback(void)
+             Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN_PORT, CYBSP_USER_BTN_PIN);
+             NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
+ 
+-            button_status_flag = true;
++            /* Press timing (short / 3 s / 10 s) is handled by headset_link,
++             * which sets button_status_flag only for a short press. */
+ 
+ 
+         }
+@@ -158,14 +159,19 @@ static void board_button_init(void)
+      * triggering.
+      */
+     Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN_PORT,CYBSP_USER_BTN_PIN);
++#ifdef CYBSP_USER_BTN2_PIN   /* KIT_PSE84_AI has only one user button (SW1) */
+     Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN_PORT,CYBSP_USER_BTN2_PIN);
++#endif
+     NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
+ 
+     /* Initialize the interrupt and register interrupt callback */
+     Cy_SysInt_Init(&intrCfg, &button_interrupt_callback);
+ 
+-    /* Enable the interrupt in the NVIC */
+-    NVIC_EnableIRQ(intrCfg.intrSrc);
++    /* headset_link polls SW1, so the GPIO interrupt stays disabled.
++     * The original handler only clears port 8 (EVAL kit SW2, PORT_INTR_MASK);
++     * on KIT_PSE84_AI SW1 is P7.0, so enabling it causes an endless
++     * interrupt storm that freezes the CM33 on the first press. */
++    (void)intrCfg;
+ }
+ 
+ /*******************************************************************************
+diff --git a/proj_cm33_ns/source/main.c b/proj_cm33_ns/source/main.c
+index bfd3852..516f668 100644
+--- a/proj_cm33_ns/source/main.c
++++ b/proj_cm33_ns/source/main.c
+@@ -50,6 +50,7 @@
+ #include "app_bt_utils/app_bt_utils.h"
+ #include "a2dp_source.h"
+ #include "app_bt_bonding.h"
++#include "headset_link.h"
+ #include "app_bt_utils.h"
+ #include "retarget_io_init.h"
+ #include "board.h"
+@@ -268,7 +269,7 @@ int main(void)
+     /* \x1b[2J\x1b[;H - ANSI ESC sequence to clear screen */
+     printf("\x1b[2J\x1b[;H");
+     printf( "\r\n********************************************************" );
+-    printf( "\r\n        PSOC EDGE MCU: A2DP Source + AVRCP          \r\n" );
++    printf( "\r\n  PSOC EDGE E84 AI KIT: headless A2DP headset link \r\n" );
+     printf( "********************************************************\r\n" );
+ 
+     /* Initialize USER Button and USER LED */
+@@ -281,9 +282,10 @@ int main(void)
+ 
+     if(BUTTON_PRESSED == Cy_GPIO_Read(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN))
+     {
+-         /* Reset Kv-store library, this will clear the keys in the nvm */
++         /* SW1 held while resetting: clear bonds, then continue booting
++          * (the original example halted here and needed another reset). */
+          reset_link_keys();
+-         handle_app_error();
++         printf("Bonding keys cleared.\r\n");
+     }
+ 
+     /* Creating BT task */
+@@ -302,57 +304,6 @@ int main(void)
+     handle_app_error();
+ }
+ 
+-/******************************************************************************
+- * Function Name: uart_get_data()
+- *******************************************************************************
+- * Summary:
+- *         This function reads a single byte from the UART interface, 
+- *         blocking until data is available.
+- *
+- * Parameters:
+- *          value : uart data
+- *
+- * Return:
+- *          None
+- *
+- ******************************************************************************/
+-static void uart_get_data(uint8_t *value)
+-{
+-
+-    uint32_t read_value = Cy_SCB_UART_Get(SCB2);
+-    while (CY_SCB_UART_RX_NO_DATA == read_value)
+-    {
+-        read_value = Cy_SCB_UART_Get(SCB2);
+-        vTaskDelay(pdMS_TO_TICKS(TASK_DELAY_10MS));
+-    }
+-    *value = (uint8_t)read_value;
+-}
+-
+-/******************************************************************************
+- * Function Name: print_stored_devices(void)
+- *******************************************************************************
+- * Summary:
+- *          Prints the Stored BT devices after scanning
+- *
+- ******************************************************************************/
+-static void print_stored_devices(void)
+-{
+-    for (int i = 0; i < device_count; i++)
+-    {
+-        printf("Device %d: ", i + 1);
+-        printf("BD_ADDR: ");
+-        for (int j = 0; j < BD_ADDR_LEN; j++)
+-        {
+-            if(j != (BD_ADDR_LEN -1))
+-                printf("%02X:", device_info_list[i].remote_bd_addr[j]);
+-            else
+-                printf("%02X", device_info_list[i].remote_bd_addr[j]);
+-        }
+-        printf("\tName: %s", device_info_list[i].eir_data);
+-        printf("\n");
+-    }
+-}
+-
+ /******************************************************************************
+  * Function Name: application_start()
+  *******************************************************************************
+@@ -383,6 +334,10 @@ static void application_start(void *task_params)
+         printf("Error in creating Streaming task \n");
+     }
+ 
++    /* Start the headless headset manager before the stack so that the
++     * BTM_ENABLED_EVT hook finds its queue. */
++    hl_init();
++
+     /* Register call back and configuration with stack */
+     wiced_result = wiced_bt_stack_init(a2dp_source_management_callback, &a2dp_source_cfg_settings);
+ 
+@@ -416,91 +371,9 @@ static void application_start(void *task_params)
+     bda_str[4]=BDA_ADDRESS_BYTE_4;
+     bda_str[5]=BDA_ADDRESS_BYTE_5;
+ 
+-    for (;;)
+-    {
+-        if (initiate_bt_device_connection )
+-        {
+-            if (device_count > 0)
+-            {
+-                print_stored_devices();
+-
+-                printf("Enter the device number you wish to connect to:\n");
+-
+-                uart_get_data(&uart_response);
+-
+-                if (uart_response > '0')
+-                {
+-                    int idx = uart_response - '1';
+-
+-                    if (idx <= device_count)
+-                    {
+-
+-                        printf("Connecting to: %s \r\n", device_info_list[idx].eir_data);
+-
+-                        wiced_result = a2dp_source_bt_set_visibility(WICED_TRUE, WICED_TRUE);
+-
+-                        if (WICED_BT_SUCCESS == wiced_result)
+-                        {
+-                            wiced_result = a2dp_source_command_connect(device_info_list[idx].remote_bd_addr, BD_ADDR_LEN);
+-
+-                            if (WICED_BT_SUCCESS == wiced_result)
+-                            {
+-                                printf("Connection Request sent. Waiting for A2DP sink device to get connected...\r\n");
+-                                initiate_bt_device_connection = false;
+-                            }
+-                            else
+-                            {
+-                                printf("Error: Failed to connect \r\n");
+-                            }
+-                        }
+-                        else
+-                        {
+-                            printf("Error: Failed to set the Bluetooth visibility \r\n");
+-                        }
+-                    }
+-                    else{
+-                        printf("Invalid device number. Initiating re-scan...\r\n");
+-                        device_count = 0;
+-                        initiate_bt_device_connection = false;
+-                        a2dp_source_bt_set_pairability(true);
+-                        a2dp_source_bt_inquiry (true);
+-                    }
+-
+-                }
+-            }
+-
+-            else
+-            {
+-                printf("No Bluetooth sink devices found. Would you like to retry? (y/n): \r\n");
+-
+-                uart_get_data(&uart_response);
+-
+-                if (uart_response == 'y' ||  uart_response == 'Y')
+-                {
+-                    printf("Re-scanning..\r\n");
+-                    device_count = 0;
+-                    initiate_bt_device_connection = false;
+-                    a2dp_source_bt_set_pairability(true);
+-                    a2dp_source_bt_inquiry (true);
+-                }
+-                else
+-                {
+-                    printf("Scan cancelled...\r\n");
+-                }
+-            }
+-        }
+-
+-        vTaskDelay(pdMS_TO_TICKS(TASK_DELAY_50MS));
+-
+-        if (A2DP_PEER_CONNECTED == connection_status)
+-        {
+-            board_led_set_state(LED_ON);
+-        }
+-        else if (A2DP_PEER_DISCONNECTED == connection_status)
+-        {
+-            board_led_set_blink();
+-        }
+-    }
++    /* The headset_link task now owns pairing, reconnect, SW1, LED and the
++     * UART command line; the original blocking menu loop is removed. */
++    vTaskDelete(NULL);
+ }
+ 
+ /******************************************************************************
