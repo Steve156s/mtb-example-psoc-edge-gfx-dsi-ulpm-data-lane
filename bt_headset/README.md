@@ -2,7 +2,7 @@
 
 讓 **KIT_PSE84_AI**（PSOC Edge E84＋板載 CYW55513）當 **A2DP Source**，主動配對、連線 **SHOKZ OpenRun Pro 2** 這類 Classic 藍牙骨傳導耳機並播放聲音。板子沒有螢幕，所以配對改用 **SW1 按鍵＋LED 閃法＋UART 指令＋耳機自己的語音提示** 完成。
 
-> 狀態：程式依 Infineon 官方範例 `mtb-example-psoc-edge-btstack-a2dp-source`（2.2.0）撰寫。純邏輯部分有 PC 單元測試（`tests/`，已通過）；**尚未用 ModusToolbox 編譯、也還沒上板**。
+> 狀態：2026-12-06 已在 KIT_PSE84_AI 上用 ModusToolbox 3.9＋GCC 14.2.1 編譯並燒錄成功（需第 3.2 節的 flash 放大）；耳機配對實測中。純邏輯部分有 PC 單元測試（`tests/`，已通過）。
 
 ---
 
@@ -48,11 +48,23 @@ project-creator-cli --board-id KIT_PSE84_EVAL_EPC2 \
       E84_Headset_Link/bsps/TARGET_APP_KIT_PSE84_AI/config/
    ```
    這份 `design.modus` 已設好 AI Kit 的 BT HCI UART（SCB4，P10.0–10.3）、BT_REG_ON（P11.0）、Debug UART（SCB2）、SW1、RGB LED 的 PWM（`CYBSP_PWM_LED_CTRL` → P20.5 藍）。
-3. `make getlibs`
+3. **把 CM33 NS 的 flash 區放大到 3 MB**（2026-12-06 上板實測必做）：A2DP 範例（SBC 編碼器＋內建測試 WAV）的 CM33_NS 映像約 2.37 MB，Find Me 的 AI Kit 設定只給 `m33_nvm` 2 MB，連結時會出現 `region m33_nvm_C overflowed`。用 Device Configurator 開 `bsps/TARGET_APP_KIT_PSE84_AI/config/design.modus` → Memory（SMIF0MEM1），照官方 A2DP 範例 EPC2 template 調整：
+
+   | 區域 | 原本 | 改成 |
+   |---|---|---|
+   | m33_nvm size | 0x00200000 | 0x00300000 |
+   | m33_trailer offset | 0x00540000 | 0x00640000 |
+   | m55_nvm offset | 0x00580000 | 0x00680000 |
+   | m55_trailer offset | 0x00840000 | 0x00940000 |
+
+   改完約用掉 m33_nvm 的 76%。kv-store 在 RRAM，不受影響。
+4. `make getlibs`
 
 ### 3.3 放入本資料夾的程式並套 patch
 
 ```bash
+# Windows clone 可能把 .patch 轉成 CRLF，官方原始碼是 LF：先轉回 LF 再套
+#   dos2unix bt_headset/patches/0001-headless-headset-link.patch
 cp bt_headset/source/headset_link*.{c,h}  E84_Headset_Link/proj_cm33_ns/source/
 cd E84_Headset_Link
 git apply /path/to/bt_headset/patches/0001-headless-headset-link.patch
